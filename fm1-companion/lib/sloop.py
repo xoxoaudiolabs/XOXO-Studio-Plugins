@@ -753,7 +753,7 @@ def device_format(info):
     return 6 if info["pcount"] >= 71 else 5 if info["pcount"] >= 61 else 4
 
 
-FAMILY_NAMES = {"sloop": "SLOOP", "clipper": "Clipper", "sloopdx": "sloopDX", "felucca": "Felucca", "jiant": "JIANT",
+FAMILY_NAMES = {"sloop3": "SLOOP 3", "sloop": "SLOOP", "clipper": "Clipper", "sloopdx": "sloopDX", "felucca": "Felucca", "jiant": "JIANT",
                 "x0x": "X0X", "jangada": "Jangada", "melodee": "Melodee"}
 
 
@@ -762,6 +762,8 @@ def family(version):
     none. They share SLOOP's backup commands and file format but not the data inside: projects, presets, sample
     slots and banks mean different things in each (sloopDX's object 8 is its DX7 bank, SLOOP's an FM6 one)."""
     text = str(version or "").upper()
+    if text.startswith("SLOOP3 "):            # SLOOP 3 (sloop3.py): another protocol; the library writes nothing to it
+        return "sloop3"
     return ("clipper" if "CLIPPER" in text else "sloopdx" if "SLOOPDX" in text.replace(" ", "").replace("-", "")
             else "sloop" if "SLOOP" in text else "felucca" if re.match(r"FELUCCA V?\d", text)
             else "jiant" if re.match(r"JIANT V?\d", text) else "x0x" if text.startswith("X0X ")
@@ -772,6 +774,9 @@ def family(version):
 def known(device_version):
     """nothing is written to a firmware outside the families: Felucca's other forks answer the same INFO but take
     the same command numbers as other commands (research 2026-11-02, not tried on them)"""
+    if family(device_version) == "sloop3":
+        raise SloopError("family", f"{device_version[7:]}: SLOOP 3 isn't in the library yet (its own web editor "
+                                   f"backs it up)")
     if family(device_version) is None:
         raise SloopError("family", f"{device_version or 'this firmware'}: not SLOOP, Clipper, sloopDX, Felucca, "
                                    f"JIANT, X0X, Jangada or Melodee")

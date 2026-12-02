@@ -116,7 +116,11 @@ def test_label():
     import fm1_install
     import mvave
     assert fm1lib.short_label("FELUCCA SLOOP 2.8") == "SLOOP 2.8"
-    real = sloop.Sloop, sloop.fm1_cards, sloop.CARDS, sloop.Link, mvave.identity
+    assert fm1lib.short_label("FELUCCA sloopDX 4.0") == "sloopDX 4.0"
+    assert fm1lib.short_label("FELUCCA CLIPPER 1.3.1") == "Clipper 1.3.1"
+    import sloop3
+    real = sloop.Sloop, sloop.fm1_cards, sloop.CARDS, sloop.Link, mvave.identity, sloop3.info
+    sloop3.info = lambda link, tries=3: None                     # (not SLOOP 3: test_fm1lib_firmwares has that)
 
     class Card(int):
         def close(self):
@@ -143,6 +147,9 @@ def test_label():
         assert fm1lib.label() == "FM-1+VA 102"                   # Baud Girl's: by M-VAVE's handshake
         mvave.identity = lambda link, tries=2: None
         assert fm1lib.label() == "FELUCCA"                       # card 2: "Felucca" (A's would be "Felucca_1")
+        assert fm1lib.label_from() == ("FELUCCA", "usb")         # (the plug-in asks again)
+        mvave.identity = lambda link, tries=2: fm1_install.Identity("FM-1_102", "FM-1", 102) if tries >= 3 else None
+        assert fm1lib.label_from() == ("FM-1+VA 102", "firmware")   # (the handshake tried more than once)
         fm1lib.FM1 = "D"
         try:
             fm1lib.label()
@@ -150,4 +157,4 @@ def test_label():
             pass                                                 # (no FM-1 D: target_card says so)
     finally:
         fm1lib.FM1 = "A"
-        sloop.Sloop, sloop.fm1_cards, sloop.CARDS, sloop.Link, mvave.identity = real
+        sloop.Sloop, sloop.fm1_cards, sloop.CARDS, sloop.Link, mvave.identity, sloop3.info = real

@@ -165,6 +165,7 @@ class Library:
         self.remote = None                      # the job on a linked Pocket's FM-1 (E-G), as the Pocket says it
         self.pocket_fm1s, self.pocket_asked, self.asker = [], 0.0, None   # the Pocket's FM-1s plugged in: "A"-"C"
         self.details, self.answers, self.labeller = {}, {}, None   # HOME's "SLOOP 2.8": {"FM-1 A": (card, text)}
+        self.again = {}                         # FM-1s that only gave their USB name: {name: (card, tries, when)}
 
     def read(self):
         try:
@@ -193,37 +194,52 @@ class Library:
             if job.get("job") == "flash" and job is not self.remote:
                 self.details.clear()            # (asked again: what it runs now)
 
-    def show_firmware(self, text=None):
+    ASK_AGAIN = (5, 15, 45, 120)                # s: an FM-1 that gave only its USB name (starting, busy) is asked again
+
+    def show_firmware(self, text=None, now=None):
         """HOME's detail for each of the Studio's FM-1s (set_detail): what it runs ("SLOOP 2.8", or its USB name),
-        asked once when it appears (fm1lib.py label, in the background, never during a job), taken away when it
-        goes. text: /proc/asound/cards (read here)"""
+        asked when it appears (fm1lib.py label, in the background, never during a job), taken away when it goes.
+        An answer that isn't the firmware's own (its USB name, or nothing) is shown meanwhile and asked again,
+        ASK_AGAIN apart, so an FM-1 still starting up, or one whose first frame got lost, is named after all.
+        text: /proc/asound/cards (read here)"""
+        now = time.monotonic() if now is None else now
         if not hasattr(self.studio, "set_detail"):
             return
         plugged = {name: card for card, name in card_names(read_cards() if text is None else text).items()}
         for name in [n for n, (card, _) in self.details.items() if plugged.get(n) != card]:
             del self.details[name]
+            self.again.pop(name, None)
             self.studio.set_detail(name, None)
         answers, self.answers = self.answers, {}
-        for name, (card, said) in answers.items():
-            if plugged.get(name) == card:
-                self.details[name] = (card, said)
-                self.studio.set_detail(name, said or None)
+        for name, (card, said, sure) in answers.items():
+            if plugged.get(name) != card:
+                continue
+            said = said or self.details.get(name, (card, None))[1]   # (nothing this time: what it said before)
+            self.details[name] = (card, said)
+            self.studio.set_detail(name, said or None)
+            tries = self.again.pop(name, (card, 0, 0.0))[1]
+            if not sure and tries < len(self.ASK_AGAIN):
+                self.again[name] = (card, tries + 1, now + self.ASK_AGAIN[tries])
         if (self.labeller and self.labeller.is_alive()) or self.busy():
             return
-        todo = [name for name in sorted(plugged) if name not in self.details]
+        todo = [name for name in sorted(plugged) if name not in self.details
+                or (name in self.again and self.again[name][0] == plugged[name] and now >= self.again[name][2])]
         if not todo:
             return
         name, card = todo[0], plugged[todo[0]]
-        self.details[name] = (card, None)
+        self.details.setdefault(name, (card, None))
+        if name in self.again:
+            self.again[name] = self.again[name][:2] + (float("inf"),)   # (asked now: not again till it answers)
 
         def run():
             try:
                 done = subprocess.run([sys.executable, str(LIB), "--fm1", name[-1], "label"], capture_output=True,
                                       text=True, timeout=30)
-                said = done.stdout.strip()[:16]
+                lines = done.stdout.strip().splitlines() + ["", ""]
+                said, sure = lines[0].strip()[:16], lines[1].strip() == "firmware"
             except (OSError, subprocess.SubprocessError):
-                said = ""
-            self.answers[name] = (card, said)
+                said, sure = "", False
+            self.answers[name] = (card, said, sure)
         self.labeller = threading.Thread(target=run, daemon=True)
         self.labeller.start()
 

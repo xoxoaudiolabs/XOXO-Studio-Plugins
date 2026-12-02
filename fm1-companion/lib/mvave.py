@@ -31,10 +31,10 @@ def kind(ident):
     """"stock", "baudgirl", "felucca" (and its forks), "fomni" (8xx..., FM1 Open too) or None, from an Identity"""
     if not ident or ident.model != "FM-1":
         return None
-    v = ident.version
-    if len(ident.text.split("_")[1]) >= 3 and str(v).startswith("9"):
+    v, digits = ident.version, ident.text.split("_")[1]     # (by the id's digits: Baud Girl's 0.96 is "096")
+    if len(digits) >= 3 and digits.startswith("9"):
         return "felucca"
-    if len(ident.text.split("_")[1]) >= 3 and str(v).startswith("8"):
+    if len(digits) >= 3 and digits.startswith("8"):
         return "fomni"
     return "stock" if v <= 19 else "baudgirl" if v < 700 else None   # (her V102: FM-1_102 likely; 700: Skiff's dev)
 

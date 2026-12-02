@@ -299,18 +299,30 @@ def test_home_shows_what_each_fm1_runs():
 
     def run(command, **kw):
         asked.append(command[-2])
-        return Done({"A": "SLOOP 2.8\n", "B": "FELUCCA\n"}[command[-2]])
+        return Done("SLOOP 2.8\nfirmware\n" if command[-2] == "A" else answers.pop(0))
+    answers = ["FELUCCA\nusb\n", "\n\n", "FM-1+VA 102\nfirmware\n"]      # B: its USB name, nothing, then its own
     lib.show_firmware.__globals__["subprocess"] = type("Fake", (), {"run": staticmethod(run),
                                                                     "SubprocessError": Exception})
-    try:
-        studio = app.plugin_host.loaded["fm1-companion"]
-        for _ in range(6):                                           # a tick each: ask A, show it, ask B, show it
-            lib.show_firmware(CARDS)
+
+    def ticks(n, now):
+        for _ in range(n):
+            lib.show_firmware(CARDS, now=now)
             if lib.labeller:
                 lib.labeller.join()
+    try:
+        studio = app.plugin_host.loaded["fm1-companion"]
+        ticks(6, 0.0)                                                # a tick each: ask A, show it, ask B, show it
         assert studio.details == {"FM-1 A": "SLOOP 2.8", "FM-1 B": "FELUCCA"} and asked == ["A", "B"]
-        lib.show_firmware(CARDS)
-        assert asked == ["A", "B"]                                   # asked once
+        ticks(2, 4.0)
+        assert asked == ["A", "B"]                                   # A is sure; B not again before 5 s
+        ticks(3, 5.0)                                                # B again: no answer, its USB name stays
+        assert asked == ["A", "B", "B"] and studio.details["FM-1 B"] == "FELUCCA"
+        ticks(2, 19.0)
+        assert asked == ["A", "B", "B"]                              # not before 15 s after that answer
+        ticks(3, 20.0)                                               # then its firmware answers
+        assert asked == ["A", "B", "B", "B"] and studio.details["FM-1 B"] == "FM-1+VA 102"
+        ticks(3, 1000.0)
+        assert asked == ["A", "B", "B", "B"] and not lib.again       # asked no more once it's sure
         lines = CARDS.splitlines()
         lib.show_firmware("\n".join(lines[:4]) + "\n")              # FM-1 A (card 3) unplugged: card 2 is A now
         assert "FM-1 B" not in studio.details

@@ -24,6 +24,8 @@ import fake_fm1  # noqa: E402
 import fm1lib  # noqa: E402
 import sloop  # noqa: E402
 
+CONNECT = fm1lib.connect                  # (the real one: test_fm1lib's use() puts a fake's in its place)
+
 
 def run(fake, args):
     """fm1lib.py ARGS with every link to the FM-1 going to the fake -> its exit code"""
@@ -173,3 +175,38 @@ def test_keep_and_the_jobs_fm1():
         assert len(own) == 2 and fm1lib.folder("backups").glob("*_manual.json")
     finally:
         fm1lib.KEEP = fm1lib.KEEP_AUTO
+
+
+def test_sloop3_named_and_left_alone():
+    """SLOOP 3 (another protocol, F0 7D 53 33): HOME names it "SLOOP 3.4.4" by its own INFO (its first frame lost,
+    asked again); identify says so; a backup or a restore is refused with nothing written, and the refusal says why"""
+    import sloop3
+    raw = bytes([2, 4, 48, 0, 3, 0, 1, 0, 0, 0]) + b"3.4.4\0"
+    assert sloop3.parse(sloop3.frame(1, raw)) == (1, raw)                    # packed 8 to 7 and back
+    assert sloop3.parse([0x7D, 0x46, 0x4C, 1]) is None                         # SLOOP 2's frame: not SLOOP 3's
+    assert sloop.family("SLOOP3 3.4.4") == "sloop3" and sloop.family("FELUCCA SLOOP 2.8") == "sloop"
+    was, connect = sloop.Link, fm1lib.connect
+    try:
+        fm1lib.connect = CONNECT
+        fake = fake_fm1.FakeSloop3(drop_first=True)
+        sloop.Link = lambda card=None: was(mido=fake, time_scale=0.02)
+        assert fm1lib.label_from() == ("SLOOP 3.4.4", "firmware")
+        assert fm1lib.firmware_label() == "SLOOP 3.4.4"
+        fake = fake_fm1.FakeSloop3(version="3.3.6", proto=1)
+        assert fm1lib.main(["identify"]) == 0 and message() == "SLOOP 3.3.6"
+        backup = newest("*.json")
+        fake = fake_fm1.FakeSloop3()
+        assert fm1lib.main(["backup"]) == 1 and "SLOOP 3 isn't in the library yet" in message()
+        assert fm1lib.main(["restore", str(backup)]) == 1
+        assert all(sloop3.parse(d) in (None, (1, b"")) for d in fake.seen)    # asked INFO only: nothing written
+    finally:
+        sloop.Link, fm1lib.connect = was, connect
+
+
+def test_fm1va_versions_named():
+    """Baud Girl's versions by M-VAVE's handshake: 0.83 ... 0.99 answer FM-1_083 ... _099, then 101, 102"""
+    import fm1_install
+    assert fm1lib.note_firmware(fm1_install.Identity("FM-1_096", "FM-1", 96)) == "FM-1+VA 0.96"
+    assert fm1lib.note_firmware(fm1_install.Identity("FM-1_102", "FM-1", 102)) == "FM-1+VA 102"
+    assert fm1lib.note_firmware(fm1_install.Identity("FM-1_015", "FM-1", 15)) == "Stock 15"
+    assert fm1lib.note_firmware(fm1_install.Identity("FM-1_900", "FM-1", 900)) is None   # Felucca and its forks

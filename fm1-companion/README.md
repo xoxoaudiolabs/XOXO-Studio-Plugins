@@ -13,8 +13,11 @@ songs, samples, firmware): try them only with a backup you can do without.
   FM-1 A to FM-1 D by USB port (A: the lowest port), each a sound source in the mixer and a MIDI device in the
   routes under the same name. A Clipper (on an FM-1, or M-Vave's SMK-37) counts as an FM-1 only when no other FM-1
   is plugged in; next to one it's a keyboard with its own mixer channel.
-- **HOME** shows what each FM-1 runs ("SLOOP 2.8"; "FM-1+VA 102" or "Stock 15" from M-VAVE's handshake; else its
-  USB name).
+- **HOME** shows what each FM-1 runs ("SLOOP 2.8", "SLOOP 3.4.4"; "FM-1+VA 102" or "Stock 15" from M-VAVE's
+  handshake; else its USB name). An FM-1 that gave only its USB name (still starting, or its first frame lost) is
+  asked again 5, 15, 45 and 120 s later (0.5.1).
+- **SLOOP 3** (0.5.1) speaks its own protocol: the plug-in names it ("SLOOP 3.4.4") and leaves it alone. Backups,
+  restores and every other write are refused for it with the reason; SLOOP 3's own web editor backs it up.
 - **The FM-1 library** (MORE › PLUG-INS › FM-1, and the web page's Library): backups, restores, projects, songs,
   sample slots, DX7 patches and firmware installs, in `~/fm1-library`. Each job runs as its own process. A backup
   is a tap; anything that writes to the FM-1 is a 2 s hold on the Studio's screen, also when the web page asks.
@@ -37,6 +40,7 @@ songs, samples, firmware): try them only with a backup you can do without.
 | 0.4.0 | A linked Pocket's FM-1s as FM-1 E-G |
 | 0.4.1 | HOME shows what each FM-1 runs |
 | 0.5.0 | The FM-1 Companion's library at `e43a551`: Felucca, JIANT, Melodee, Jangada, sloopDX, FM-1+VA and stock firmware; KEEP |
+| 0.5.1 | SLOOP 3 named and left alone; HOME asks again when it got only a USB name; FM-1+VA 0.90-0.99 no longer taken for Felucca; M-VAVE's handshake tried 3 times; the MIDI link closed after |
 
 The XOXO Studio 0.1 beta has the plug-in API this needs (`add_card_names`, `confirm`, `set_detail`, `pocket()`).
 The library's jobs need `mido`, which the Studio's installer puts in.
@@ -67,11 +71,18 @@ All on a PC, against XOXO Studio's own code and stand-in devices (the FM-1 Compa
   the read never sent to other firmwares; "FM-1+VA 102" and "Stock 15" named; an FM-1 running X0X refused with
   nothing written; KEEP on the screen and the web, passed to each job, pruning the library's own backups only.
 
+- **0.5.1** (2026-12-02): a pretend SLOOP 3 (made from isod89/sloop3-fm1's source at v3.4.4-beta: its frames and
+  INFO): named "SLOOP 3.4.4" with its first frame lost, identify says "SLOOP 3.3.6", a backup and a restore refused
+  with only INFO sent to it; FM-1+VA's handshake ids 096 and 102 named "FM-1+VA 0.96" and "FM-1+VA 102", 900 not
+  taken for hers; the handshake answering only on its third try; HOME asking again after a USB name and after no
+  answer, showing the firmware's answer once it comes, and asking no more after that; "sloopDX 4.0" and "Clipper
+  1.3.1" on HOME.
+
 ## Not yet tried
 
 Anything on a real Studio with a real FM-1: the names in the mixer and routes, a backup, a restore, a project,
 song, sample or DX7 load, a firmware install or download, MIDI still getting through while a job runs, HOME's
-firmware label. Any firmware but SLOOP on an FM-1 at all: Felucca, JIANT, Melodee, Jangada, sloopDX, Baud Girl's
+firmware label. SLOOP 3 on a real FM-1 (a tester's 3.4.4 showed "FM-1 SLOOP 3", its USB name, before 0.5.1). Any firmware but SLOOP on an FM-1 at all: Felucca, JIANT, Melodee, Jangada, sloopDX, Baud Girl's
 FM-1+VA and M-VAVE's stock firmware have only met stand-ins. KEEP pruning on a Studio. A real linked Pocket's FM-1s
 as E-G, and SAVE THE FM-1'S SOUND through one. Its screen by hand.
 

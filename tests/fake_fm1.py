@@ -616,3 +616,31 @@ class FakeFM1VA(FakeStock):
                 self.writes += 1
             return
         super().handle(data)
+
+
+class FakeSloop3(FakeFM1):
+    """SLOOP 3 (isod89/sloop3-fm1, v3.4.4-beta): its own frames (F0 7D 53 33, packed 8 to 7), INFO answered as its
+    fw/main.c answers it; SLOOP 2's frames and M-VAVE's handshake are not its own, so they go unanswered (its
+    ed_parse: "not ours"). Every frame it's sent lands in `seen`; drop_first: the first INFO lost"""
+
+    def __init__(self, version="3.4.4", proto=2, drop_first=False):
+        super().__init__(version="", proto=0)
+        self.s3_version, self.s3_proto, self.drop_first, self.seen = version, proto, drop_first, []
+
+    def get_input_names(self):
+        return ["Midi Through:Midi Through Port-0 14:0", "FM-1 SLOOP 3:FM-1 SLOOP 3 MIDI 1 24:0"]
+
+    get_output_names = get_input_names
+
+    def handle(self, data):
+        import sloop3
+        self.seen.append(list(data))
+        got = sloop3.parse(data)
+        if not got or got[0] != sloop3.INFO:
+            return
+        if self.drop_first:
+            self.drop_first = False
+            return
+        v = self.s3_version.encode()
+        raw = bytes([self.s3_proto, 4, 48, 0, 3, 0, 1, 0, 0, 0]) + v + b"\0"
+        self.input.callback(mido.Message("sysex", data=sloop3.frame(sloop3.INFO, raw)))

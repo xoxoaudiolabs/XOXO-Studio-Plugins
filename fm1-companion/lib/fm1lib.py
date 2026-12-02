@@ -167,12 +167,39 @@ def target_card():
 
 
 def connect():
-    dev = sloop.Sloop(sloop.Link(card=target_card()))
+    """SLOOP's editor protocol on the FM-1 (sloop.Sloop). An FM-1 running SLOOP 3 is named and refused (code
+    "sloop3"): its protocol is another, and the library writes nothing to it"""
+    link = sloop.Link(card=target_card())
+    try:
+        dev = sloop.Sloop(link)
+    except sloop.SloopError as e:
+        if e.code != "noreply":
+            link.close()
+            raise
+        import sloop3
+        found = sloop3.info(link)
+        link.close()
+        if not found:
+            raise
+        note_sloop3(found)
+        raise sloop.SloopError("sloop3", f"{sloop3.label(found)}: SLOOP 3 isn't in the library yet (its own web "
+                                         f"editor backs it up)") from None
     try:
         FIRMWARE.write_text(json.dumps({"firmware": str(dev.version)}))
     except OSError:
         pass
     return dev
+
+
+def note_sloop3(found):
+    """an FM-1 running SLOOP 3 (sloop3.info): kept as what it runs; -> its label ("SLOOP 3.4.4")"""
+    import sloop3
+    label = sloop3.label(found)
+    try:
+        FIRMWARE.write_text(json.dumps({"firmware": sloop3.firmware(found), "label": label}))
+    except OSError:
+        pass
+    return label
 
 
 def firmware_label():
@@ -193,7 +220,10 @@ def note_firmware(ident):
     kind = mvave.kind(ident)
     if kind not in ("baudgirl", "stock"):
         return None
-    label = f"{'FM-1+VA' if kind == 'baudgirl' else 'Stock'} {ident.version}"
+    if kind == "baudgirl":                    # her versions: 0.83 ... 0.99 answer FM-1_083 ... _099, then 101, 102
+        label = f"FM-1+VA {ident.version if ident.version >= 100 else f'0.{ident.version:02d}'}"
+    else:
+        label = f"Stock {ident.version}"
     try:
         FIRMWARE.write_text(json.dumps({"firmware": ident.text, "label": label}))
     except OSError:
@@ -204,21 +234,45 @@ def note_firmware(ident):
 def label():
     """what this FM-1 runs, for the Studio's HOME ("SLOOP 2.8"): asked over its editor SysEx, else M-VAVE's
     handshake ("FM-1+VA 102", "Stock 15"), else its sound card's USB name ("FELUCCA"); None without the FM-1"""
+    return label_from()[0]
+
+
+HANDSHAKE_TRIES = 3          # (M-VAVE's handshake: the first frame on a port just opened can be lost)
+
+
+def label_from():
+    """(label, where it came from): "firmware" when the FM-1 itself said (SLOOP's INFO or M-VAVE's handshake),
+    "usb" when only its sound card's name is known (it may be starting, or busy: the plug-in asks again), (None,
+    None) without the FM-1. One MIDI link for both questions, closed after"""
+    link = None
     try:
-        return short_label(str(sloop.Sloop(sloop.Link(card=target_card())).version))
-    except sloop.SloopError:
-        pass
-    try:
-        import mvave
         link = sloop.Link(card=target_card())
+        import sloop3
+        named_3 = "SLOOP 3" in card_name().upper()        # (its USB name: asked SLOOP 3's way first)
+        if named_3 and (found := sloop3.info(link)):
+            return note_sloop3(found), "firmware"
         try:
-            said = note_firmware(mvave.identity(link, tries=1))
-        finally:
-            link.close()
+            return short_label(str(sloop.Sloop(link).version)), "firmware"
+        except sloop.SloopError:
+            pass
+        if not named_3 and (found := sloop3.info(link, tries=2)):   # (a Mac-renamed one, or a USB name we don't know)
+            return note_sloop3(found), "firmware"
+        import mvave
+        said = note_firmware(mvave.identity(link, tries=HANDSHAKE_TRIES))
         if said:
-            return said
+            return said, "firmware"
     except sloop.SloopError:
         pass
+    finally:
+        if link is not None:
+            link.close()
+    name = card_name(short=True)
+    return (name, "usb") if name else (None, None)
+
+
+def card_name(short=False):
+    """this FM-1's sound card's name from /proc/asound/cards: its long name ("FM-1 SLOOP 3"), or short, its id
+    without ALSA's "_1" ("FELUCCA"); "" if it isn't there"""
     cards, text = sloop.fm1_cards(), ""
     try:
         text = sloop.CARDS.read_text(errors="replace")
@@ -226,9 +280,11 @@ def label():
         pass
     n = LETTERS.index(FM1)
     if n >= len(cards):
-        return None
-    m = re.search(rf"^\s*{cards[n]} \[([^\]]+?)\s*\]", text, re.M)       # " 3 [Felucca_1      ]": FELUCCA
-    return re.sub(r"_\d+$", "", m.group(1)).upper()[:16] if m else None
+        return ""
+    m = re.search(rf"^\s*{cards[n]} \[([^\]]+?)\s*\]:\s*\S+\s+-\s*(.*)$", text, re.M)   # " 3 [Felucca_1 ]: USB-Audio - Felucca"
+    if not m:
+        return ""
+    return re.sub(r"_\d+$", "", m.group(1)).upper()[:16] if short else m.group(2).strip()
 
 
 def short_label(firmware):
@@ -236,8 +292,8 @@ def short_label(firmware):
     words = str(firmware).split()
     if len(words) > 1 and words[0].upper() == "FELUCCA" and not any(c.isdigit() for c in words[1]):
         words = words[1:]
-    return " ".join(w if any(c.isdigit() for c in w) or w.upper() == "SLOOP" else w.capitalize()
-                    for w in words) or None
+    return " ".join(w if any(c.isdigit() for c in w) or w.upper() == "SLOOP" or w != w.upper() else w.capitalize()
+                    for w in words) or None   # (a name in its own mixed case stays so: "sloopDX 4.0")
 
 
 def safety_backup(dev, job, why):
@@ -697,12 +753,15 @@ def main(argv=None):
                 try:
                     dev = connect()
                 except sloop.SloopError as e:
+                    if e.code == "sloop3":    # (named: what it runs is known, nothing more is asked of it)
+                        job.done(firmware_label() or str(e))
+                        return 0
                     if e.code != "noreply":
                         raise
                     import mvave              # (no SLOOP protocol: stock or Baud Girl's, by M-VAVE's handshake)
                     link = sloop.Link(card=target_card())
                     try:
-                        said = note_firmware(mvave.identity(link))
+                        said = note_firmware(mvave.identity(link, tries=HANDSHAKE_TRIES))
                     finally:
                         link.close()
                     if not said:
@@ -710,8 +769,10 @@ def main(argv=None):
                     job.done(said)
                     return 0
                 job.done(firmware_label() or str(dev.version))
-        elif command == "label":              # quietly: no job, no state file (the plug-in's HOME detail)
-            print(label() or "")
+        elif command == "label":              # quietly: no job, no state file (the plug-in's HOME detail): the
+            said, source = label_from()       # label, then where it came from ("firmware" or "usb": asked again)
+            print(said or "")
+            print(source or "")
         elif command == "info":
             dev = connect()
             print(json.dumps({**dev.info, "can_backup": dev.can_backup()}))
